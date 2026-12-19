@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8">
+<title>Sistem Administrasi Persuratan Sekolah</title>
+<meta name="claude:search" content="Aplikasi administrasi persuratan sekolah: surat masuk, surat keluar dengan penomoran otomatis, disposisi dan tanda tangan digital Kepala Sekolah, pengajuan surat oleh guru, staf, dan siswa. Tiga peran pengguna, dashboard, arsip dengan pencarian. Tampilan editorial-minimalis, mode demo lokal atau Firebase.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-app-compat.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/firebase/10.12.2/firebase-database-compat.min.js"></script>
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--ink:#1b2430;--mute:#6f7885;--line:#e6e9ee;--acc:#0e7c86;--accs:#e1f3f4;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root{--bg:#12161c;--card:#1a2029;--ink:#e9edf2;--mute:#99a3b0;--line:#27303b;--acc:#4fc3cc;--accs:#18343a;color-scheme:dark}}
+html,body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+.t-mute{color:var(--mute)}.card{background:var(--card);border:1px solid var(--line);border-radius:16px}
+.row{display:flex;gap:12px;align-items:center;justify-content:space-between;width:100%;text-align:left;padding:14px 18px;border-bottom:1px solid var(--line)}
+.row:hover{background:var(--accs)}.row:last-child{border:0}
+.btn{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);font-size:13px;font-weight:600}
+.btn:hover{border-color:var(--acc)}.btn-p{background:var(--acc);border-color:var(--acc);color:#fff}.btn-d{color:#c2410c}
+.inp{width:100%;margin-top:4px;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:14px}
+.inp:focus,.btn:focus-visible{outline:2px solid var(--acc);outline-offset:1px}.lbl{font-size:12px;font-weight:600;color:var(--mute)}
+.bd{display:inline-block;white-space:nowrap;padding:3px 10px;border-radius:99px;font-size:11.5px;font-weight:600}
+.bd-g{background:rgba(120,130,145,.16);color:var(--mute)}.bd-b{background:rgba(59,130,246,.15);color:#3b78d8}.bd-a{background:rgba(245,158,11,.18);color:#b7791f}
+.bd-v{background:rgba(139,92,246,.16);color:#7c5cd6}.bd-n{background:rgba(34,160,107,.16);color:#1f8a5b}.bd-r{background:rgba(239,68,68,.15);color:#d04646}
+.side{position:fixed;inset:0 auto 0 0;z-index:30;transform:translateX(-100%);transition:.2s;background:var(--card);border-right:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
+.side.open{transform:none}.nav{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:12px;font-size:14px;font-weight:500;width:100%}
+.nav.on{background:var(--accs);color:var(--acc);font-weight:600}.nav:hover{background:var(--accs)}
+@media(min-width:768px){.side{position:sticky;top:0;height:100vh;transform:none;flex-shrink:0}.collapsed .lb{display:none}}
+.top{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px)}
+.lt{background:#fff;color:#111;padding:28px;border:1px solid #ddd;border-radius:6px;font-family:Georgia,serif}
+.stamp{border:2px solid #0e7c86;color:#0e7c86;border-radius:8px;padding:6px;font-size:10px;transform:rotate(-4deg);font-family:sans-serif}
+.dot{position:absolute;left:-21px;top:5px;width:9px;height:9px;border-radius:99px;background:var(--acc)}
+#print{display:none}@media print{body>*:not(#print){display:none!important}#print{display:block}}
+</style></head>
+<body><div id="app"></div><div id="print"></div>
+<script type="module">
+/* ===== KONFIGURASI FIREBASE =====
+ Isi nilai di bawah dari Firebase Console > Project settings > Your apps (Web).
+ Jika apiKey/databaseURL kosong, aplikasi berjalan di mode demo lokal (localStorage).
+ Struktur path: sps/users, sps/masuk, sps/keluar, sps/pengajuan/{uid}/{id}, sps/pengumuman, sps/counter
+ CATATAN KEAMANAN: login bawaan hanya untuk demo. Untuk produksi, aktifkan Firebase Authentication,
+ simpan peran di sps/roles/{auth.uid} dan pakai aturan berikut:
+ {"rules":{"sps":{
+  "masuk":{".read":"root.child('sps/roles/'+auth.uid).val()=='admin'||root.child('sps/roles/'+auth.uid).val()=='kepala'",".write":"root.child('sps/roles/'+auth.uid).val()=='admin'||root.child('sps/roles/'+auth.uid).val()=='kepala'"},
+  "keluar":{".read":"auth!=null",".write":"root.child('sps/roles/'+auth.uid).val()=='admin'||root.child('sps/roles/'+auth.uid).val()=='kepala'"},
+  "pengajuan":{"$uid":{".read":"auth.uid==$uid||root.child('sps/roles/'+auth.uid).val()=='admin'||root.child('sps/roles/'+auth.uid).val()=='kepala'",".write":"auth.uid==$uid||root.child('sps/roles/'+auth.uid).val()=='admin'||root.child('sps/roles/'+auth.uid).val()=='kepala'"}},
+  "pengumuman":{".read":"auth!=null",".write":"root.child('sps/roles/'+auth.uid).val()=='admin'"},
+  "users":{".read":"root.child('sps/roles/'+auth.uid).val()=='admin'",".write":"root.child('sps/roles/'+auth.uid).val()=='admin'"}}}}
+*/
+const FB={apiKey:"",authDomain:"",databaseURL:"",projectId:"",appId:""};
+const useFB=!!(FB.apiKey&&FB.databaseURL),KEY="sps_demo_v1";
+const SCH="SMA Negeri 1 Babat",KS="Drs. H. Slamet Riyadi, M.Pd.";
+const $=s=>document.querySelector(s),A=o=>Object.values(o||{}),now=()=>new Date().toISOString();
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fd=d=>d?new Date(d).toLocaleDateString("id-ID",{day:"numeric",month:"short",year:"numeric"}):"-";
+const ft=d=>new Date(d).toLocaleString("id-ID",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const uid=p=>p+Math.random().toString(36).slice(2,8),dt=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
+const RM=["","I","II","III","IV","V","VI","VII","VIII","IX","X","XI","XII"];
+const fmtNo=n=>`${String(n).padStart(3,"0")}/421.3/SMAN1.BBT/${RM[new Date().getMonth()+1]}/${new Date().getFullYear()}`;
+async function sha(s){const b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,"0")).join("")}
+const ROLE={kepala:"Kepala Sekolah",admin:"Admin Persuratan",user:"Pengguna"};
+const TP={"Surat Tugas":["menugaskan kepada","Demikian surat tugas ini dibuat untuk dilaksanakan dengan penuh tanggung jawab."],"Surat Keterangan":["menerangkan bahwa","Demikian surat keterangan ini dibuat agar dapat dipergunakan sebagaimana mestinya."],"Surat Undangan":["mengundang","Atas perhatian dan kehadiran Bapak/Ibu, kami ucapkan terima kasih."],"Surat Keterangan Aktif Siswa":["menerangkan bahwa peserta didik berikut","benar tercatat sebagai siswa aktif pada sekolah kami tahun pelajaran 2026/2027."],"Surat Izin":["memberikan izin kepada","Demikian surat izin ini diberikan untuk dipergunakan sebagaimana mestinya."],"Surat Pengantar Kegiatan":["memberikan pengantar kepada","Mohon kiranya pihak terkait berkenan memberikan bantuan dan kemudahan."]};
+const body=(j,n,det)=>`Yang bertanda tangan di bawah ini, Kepala ${SCH}, ${TP[j][0]}:\n\nNama : ${n}\nKeperluan : ${det}\n\n${TP[j][1]}`;
+const ST={Diterima:"g",Draft:"g",Terverifikasi:"b",Diajukan:"b","Menunggu Disposisi":"a","Menunggu TTD":"a",Terdisposisi:"v","Diproses Admin":"v",Selesai:"n",Disetujui:"n","Disposisi/Disetujui":"n",Revisi:"r"};
+const bd=s=>`<span class="bd bd-${ST[s]||"g"}">${esc(s)}</span>`;
+const UNIT=["Wakasek Kurikulum","Wakasek Kesiswaan","Wakasek Sarpras","Bendahara","Tata Usaha","Guru BK","Semua Guru"];
+
+/* ===== DATA & PENYIMPANAN ===== */
+let S={},me=null,ui={view:"dash",q:"",fj:"",fs:"",fu:"",from:"",to:"",collapsed:false,mnav:false,notif:false,open:null,modal:null};
+const fix=o=>{["users","masuk","keluar","pengajuan","pengumuman","counter"].forEach(k=>o[k]=o[k]||{});return o};
+async function seed(){
+ const pw=await sha("demo123"),L=(by,msg,n=0)=>({t:new Date(Date.now()-n*864e5).toISOString(),by,msg});
+ const u=[["u1","Drs. H. Slamet Riyadi, M.Pd.","kepsek","kepala","staf"],["u2","Rina Wulandari, S.Kom.","admin","admin","staf"],["u3","Budi Santoso, S.Pd.","guru","user","guru"],["u4","Dewi Lestari, S.E.","staf","user","staf"],["u5","Ahmad Fauzi (XI IPA 2)","siswa","user","siswa"]];
+ const o={users:{},masuk:{},keluar:{},pengajuan:{},pengumuman:{},counter:{keluar:46}};
+ u.forEach(([id,nama,username,role,kat])=>o.users[id]={id,nama,username,role,kat,pw});
+ [["Undangan Rapat Koordinasi Kepala Sekolah","Dinas Pendidikan Kab. Lamongan","800/1123/413.101/2026",2,"Menunggu Disposisi","Penting"],
+  ["Pemberitahuan Jadwal Imunisasi Siswa","Puskesmas Babat","440/087/PKM-BBT/2026",4,"Menunggu Disposisi","Biasa"],
+  ["Undangan Workshop Implementasi Kurikulum","Cabang Dinas Pendidikan Wil. Lamongan","421/552/101.6/2026",12,"Terdisposisi","Penting"],
+  ["Permohonan Izin Penggunaan Aula","Komite Sekolah","01/KS-SMAN1/XII/2026",1,"Diterima","Biasa"],
+  ["Edaran Pelaksanaan Asesmen Sumatif Akhir Semester","Dinas Pendidikan Prov. Jawa Timur","421.5/3341/101/2026",35,"Selesai","Penting"],
+  ["Penawaran Buku Pengayaan Perpustakaan","CV Pustaka Nusantara","112/PN/X/2026",62,"Selesai","Biasa"],
+  ["Undangan Upacara Hari Guru Nasional","Pemerintah Kecamatan Babat","005/221/413.318/2026",25,"Selesai","Undangan"]].forEach(([perihal,pengirim,noAsal,n,status,klas],i)=>{const id="m"+i;
+  o.masuk[id]={id,perihal,pengirim,noAsal,tgl:dt(n),klas,status,lampiran:"",log:[L("Rina Wulandari, S.Kom.","Surat dicatat admin",n)],
+  ...(status==="Terdisposisi"||status==="Selesai"?{disp:{tujuan:i==2?"Wakasek Kurikulum":"Tata Usaha",instruksi:"Mohon ditindaklanjuti dan dilaporkan hasilnya.",urgensi:"Segera",catatan:"",at:dt(n-1)}}:{})};
+  if(status==="Terdisposisi"||status==="Selesai")o.masuk[id].log.push(L(KS,"Disposisi ke "+o.masuk[id].disp.tujuan,n-1));});
+ [["Surat Tugas","Surat Tugas Mengikuti Workshop Kurikulum","Bapak Budi Santoso, S.Pd.",1,"Menunggu TTD","040","Budi Santoso, S.Pd.","Mengikuti workshop implementasi kurikulum di Lamongan"],
+  ["Surat Undangan","Undangan Rapat Wali Murid Kelas XII","Orang Tua/Wali Murid Kelas XII",9,"Disetujui","044","Seluruh wali murid kelas XII","Rapat persiapan kelulusan, Sabtu pukul 08.00 WIB di Aula"],
+  ["Surat Keterangan","Surat Keterangan Mengajar","Yang berkepentingan",0,"Draft","046","Budi Santoso, S.Pd.","Terdaftar sebagai guru mapel Matematika aktif"]].forEach(([jenis,perihal,tujuan,n,status,sq,nm,det],i)=>{const id="k"+i;
+  o.keluar[id]={id,jenis,perihal,tujuan,tgl:dt(n),status,nomor:fmtNo(+sq),isi:body(jenis,nm,det),
+  ...(status==="Disetujui"?{ttd:{by:KS,at:dt(n),kode:"TTD-9F2A1C"}}:{}),log:[L("Rina Wulandari, S.Kom.","Surat dibuat, nomor "+fmtNo(+sq),n)]};});
+ [["p1","u5","Ahmad Fauzi (XI IPA 2)","Surat Keterangan Aktif Siswa","Persyaratan beasiswa PIP",1,"Diajukan",false],["p2","u3","Budi Santoso, S.Pd.","Surat Izin","Izin mengikuti seminar pendidikan 2 hari",14,"Selesai",true],["p3","u4","Dewi Lestari, S.E.","Surat Tugas","Mengikuti pelatihan SPJ BOS di Dinas",3,"Diproses Admin",true]].forEach(([id,u2,nama,jenis,keperluan,n,status,tk])=>{
+  o.pengajuan[u2]=o.pengajuan[u2]||{};const x={id,uid:u2,nama,jenis,keperluan,tgl:dt(n),status,toKepsek:tk&&status!=="Diajukan",log:[L(nama,"Pengajuan dikirim",n)]};
+  if(status==="Selesai"){x.nomor=fmtNo(41);x.ttd={by:KS,at:dt(n-1),kode:"TTD-71BD05"};x.log.push(L(KS,"Disetujui & ditandatangani digital",n-1),L("Rina Wulandari, S.Kom.","Surat selesai, dapat dicetak",n-2))}
+  if(status==="Diproses Admin")x.log.push(L("Rina Wulandari, S.Kom.","Diproses admin & diteruskan ke Kepala Sekolah",n-1));o.pengajuan[u2][id]=x;});
+ [["a1","Jadwal Penilaian Akhir Semester","Penilaian akhir semester ganjil dimulai Senin pekan depan. Siswa wajib mengenakan seragam lengkap dan membawa kartu ujian.","Semua"],["a2","Edaran Pengumpulan Perangkat Ajar","Seluruh guru mengumpulkan modul ajar semester genap ke Wakasek Kurikulum paling lambat akhir bulan.","Guru"],["a3","Libur Akhir Semester dan Pembagian Rapor","Pembagian rapor dilaksanakan bersama wali murid di kelas masing-masing. Siswa diharapkan hadir didampingi orang tua.","Siswa"]].forEach(([id,judul,isi,aud],i)=>o.pengumuman[id]={id,judul,isi,aud,tgl:dt(i*5+1),nomor:"Edaran/"+(12-i)+"/2026"});
+ return o}
+const db={set(p,v){if(useFB){firebase.database().ref("sps/"+p).set(v);return}const ks=p.split("/");let o=S;ks.slice(0,-1).forEach(k=>o=o[k]=o[k]||{});v===null?delete o[ks.at(-1)]:o[ks.at(-1)]=v;try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}render()},
+ init:()=>new Promise(async res=>{if(useFB){firebase.initializeApp(FB);const r=firebase.database().ref("sps");let first=1;r.on("value",async s=>{if(!s.exists()){await r.set(await seed());return}S=fix(s.val());if(me)me=S.users[me.id]||null;if(first){first=0;res()}else if(!ui.modal)render()},e=>alert("Firebase: "+e.message))}
+  else{let t;try{t=JSON.parse(localStorage.getItem(KEY))}catch{}S=fix(t&&t.users?t:await seed());try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}res()}})};
+const PG=()=>A(S.pengajuan).flatMap(A),path=(k,x)=>k==="pengajuan"?`pengajuan/${x.uid}/${x.id}`:`${k}/${x.id}`;
+const item=(k,id)=>k==="pengajuan"?PG().find(x=>x.id===id):k==="pengumuman"?S.pengumuman[id]:S[k][id];
+const put=(k,x)=>db.set(path(k,x),x);
+const upd=(k,x,p,msg)=>put(k,{...x,...p,log:[...(x.log||[]),{t:now(),by:me.nama,msg}]});
+function nextNo(){const n=(S.counter.keluar||0)+1;db.set("counter/keluar",n);return fmtNo(n)}
+const ALL=()=>[...A(S.masuk).map(x=>({k:"masuk",id:x.id,no:x.noAsal,ti:x.perihal,pa:x.pengirim,tgl:x.tgl,st:x.status,j:"Surat Masuk",un:x.disp?.tujuan||"-"})),
+ ...A(S.keluar).map(x=>({k:"keluar",id:x.id,no:x.nomor||"-",ti:x.perihal,pa:x.tujuan,tgl:x.tgl,st:x.status,j:"Surat Keluar",un:"Tata Usaha"})),
+ ...PG().map(x=>({k:"pengajuan",id:x.id,no:x.nomor||"-",ti:x.jenis,pa:x.nama,tgl:x.tgl,st:x.status,j:"Layanan",un:"Tata Usaha",uid:x.uid,tk:x.toKepsek}))].sort((a,b)=>b.tgl.localeCompare(a.tgl));
+const pend=x=>x.k==="pengajuan"&&x.st==="Diproses Admin"&&x.tk;
+const todo=()=>{const a=ALL(),r=me.role;return r==="kepala"?a.filter(x=>x.st==="Menunggu Disposisi"||x.st==="Menunggu TTD"||pend(x)):r==="admin"?a.filter(x=>["Diterima","Diajukan","Revisi","Disposisi/Disetujui"].includes(x.st)):a.filter(x=>x.k==="pengajuan"&&x.uid===me.id&&!["Draft","Selesai"].includes(x.st))};
+
+/* ===== KOMPONEN UI ===== */
+const rowH=x=>`<button class="row" onclick="App.open('${x.k}','${x.id}')"><div class="min-w-0"><div class="font-medium truncate">${esc(x.ti)}</div><div class="text-xs t-mute truncate">${x.j} · ${esc(x.pa)} · ${fd(x.tgl)}</div></div>${bd(x.st)}</button>`;
+const list=(a,m="Belum ada data.")=>a.length?a.map(rowH).join(""):`<div class="p-8 text-center text-sm t-mute">${m}</div>`;
+const stat=(l,n,s="")=>`<div class="card p-5"><div class="text-xs t-mute">${l}</div><div class="text-3xl font-semibold mt-1">${n}</div><div class="text-xs t-mute mt-1">${s}</div></div>`;
+const head=(t,s,b="")=>`<div class="flex flex-wrap items-end justify-between gap-3 mb-6"><div><h1 class="text-2xl font-semibold tracking-tight">${t}</h1><p class="text-sm t-mute mt-1">${s}</p></div><div class="flex gap-2">${b}</div></div>`;
+const tl=l=>`<ol class="relative border-l ml-2 pl-5 space-y-4" style="border-color:var(--line)">${(l||[]).slice().reverse().map(e=>`<li class="relative"><span class="dot"></span><div class="text-sm">${esc(e.msg)}</div><div class="text-xs t-mute">${esc(e.by)} · ${ft(e.t)}</div></li>`).join("")}</ol>`;
+const letter=o=>`<div class="lt" id="lt"><div class="text-center pb-2 mb-4" style="border-bottom:3px double #111"><div style="font-size:12px">PEMERINTAH PROVINSI JAWA TIMUR · DINAS PENDIDIKAN</div><div class="font-bold text-lg">${SCH}</div><div style="font-size:11px">Jl. Raya Babat No. 1, Babat, Lamongan, Jawa Timur</div></div>
+<div class="flex justify-between gap-3 text-sm"><div>Nomor : ${esc(o.nomor||"(belum bernomor)")}<br>Perihal : ${esc(o.perihal)}</div><div class="shrink-0">${fd(o.tgl)}</div></div>${o.tujuan?`<p class="mt-3 text-sm">Yth. ${esc(o.tujuan)}</p>`:""}
+<div class="mt-3 text-sm" style="white-space:pre-wrap;line-height:1.6">${esc(o.isi)}</div><div class="mt-8 ml-auto text-sm text-center" style="width:210px">Kepala Sekolah<div class="my-2 flex items-center justify-center" style="min-height:76px">${o.ttd?`<div class="stamp">✔ Ditandatangani digital<br>${esc(o.ttd.kode)}<br>${ft(o.ttd.at)}</div>`:`<span style="font-size:11px;color:#999">(menunggu tanda tangan)</span>`}</div><b>${KS}</b></div></div>`;
+const fld=f=>`<label class="block mb-3"><span class="lbl">${f.l}</span>${f.t==="textarea"?`<textarea name="${f.k}" rows="4" class="inp" ${f.r?"required":""}>${esc(f.v)}</textarea>`:f.t==="select"?`<select name="${f.k}" class="inp">${f.o.map(o=>`<option ${o==f.v?"selected":""}>${esc(o)}</option>`).join("")}</select>`:`<input name="${f.k}" type="${f.t||"text"}" value="${esc(f.v)}" class="inp" ${f.r?"required":""}>`}</label>`;
+const form=(title,fs,ok,sub="Simpan",draft="")=>{ui.modal={title,fs,ok,sub,draft};render()};
+
+/* ===== TAMPILAN ===== */
+const NAV={kepala:[["dash","Dashboard","◧"],["antrean","Antrean Persetujuan","✓"],["arsip","Arsip & Rekap","▤"]],
+ admin:[["dash","Dashboard","◧"],["masuk","Surat Masuk","↓"],["keluar","Surat Keluar","↑"],["layanan","Pengajuan Layanan","✎"],["arsip","Arsip Digital","▤"],["akun","Akun & Role","☺"]],
+ user:[["dash","Dashboard","◧"],["ajukan","Pengajuan Saya","✎"],["edaran","Arsip Edaran","▤"]]};
+function loginView(){return `<div class="min-h-screen grid md:grid-cols-2"><div class="p-8 md:p-16 flex flex-col justify-center"><div class="text-sm font-semibold" style="color:var(--acc)">${SCH}</div><h1 class="text-4xl md:text-5xl font-semibold tracking-tight mt-3 leading-tight">Surat masuk dan keluar, tercatat rapi di satu tempat.</h1><p class="t-mute mt-4 max-w-md">Catat, disposisikan, tanda tangani, dan arsipkan surat sekolah tanpa kertas yang tercecer.</p>
+<p class="mt-6 text-xs t-mute">${useFB?"Terhubung ke Firebase Realtime Database":"Mode demo lokal: data tersimpan di peramban ini. Isi konfigurasi Firebase untuk sinkronisasi antar perangkat."}</p></div>
+<div class="p-6 md:p-16 flex items-center"><form onsubmit="App.login(event)" class="card p-7 w-full max-w-md mx-auto"><h2 class="text-xl font-semibold mb-4">Masuk</h2>
+<label class="block mb-3"><span class="lbl">Nama pengguna</span><input id="lu" class="inp" autocomplete="username" required></label><label class="block mb-3"><span class="lbl">Kata sandi</span><input id="lp" type="password" class="inp" autocomplete="current-password" required></label>
+<div id="le" class="text-sm text-red-500 mb-2"></div><button class="btn btn-p w-full" style="padding:11px">Masuk</button>
+<div class="mt-5 text-xs t-mute">Akun demo (sandi: demo123). Ketuk untuk mengisi:</div><div class="flex flex-wrap gap-2 mt-2">${[["kepsek","Kepala Sekolah"],["admin","Admin"],["guru","Guru"],["staf","Staf"],["siswa","Siswa"]].map(([u,l])=>`<button type="button" class="btn" onclick="App.fill('${u}')">${l}</button>`).join("")}</div></form></div></div>`}
+
+function dash(){const M=A(S.masuk),K=A(S.keluar),P=PG(),r=me.role,ym=new Date().toISOString().slice(0,7);
+ if(r==="kepala"){const ms=[...Array(6)].map((_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-5+i);return d.toISOString().slice(0,7)});const mx=Math.max(1,...ms.flatMap(m=>[M.filter(x=>x.tgl.startsWith(m)).length,K.filter(x=>x.tgl.startsWith(m)).length]));
+  return head("Selamat datang, Bapak Kepala Sekolah","Ringkasan yang perlu keputusan Anda hari ini.")+`<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">${stat("Menunggu disposisi",M.filter(x=>x.status==="Menunggu Disposisi").length,"surat masuk")+stat("Siap tanda tangan",K.filter(x=>x.status==="Menunggu TTD").length,"surat keluar")+stat("Layanan menunggu",ALL().filter(pend).length,"pengajuan")+stat("Disetujui bulan ini",[...K,...P].filter(x=>x.ttd&&x.ttd.at.startsWith(ym)).length,"surat")}</div>
+  <div class="grid lg:grid-cols-5 gap-4 mt-4"><div class="card lg:col-span-3"><div class="p-5 pb-2 font-semibold">Antrean persetujuan</div>${list(todo().slice(0,6),"Tidak ada antrean. Semua sudah ditangani.")}</div>
+  <div class="card lg:col-span-2 p-5"><div class="font-semibold">Statistik 6 bulan</div><div class="flex items-end gap-3 h-40 mt-4">${ms.map(m=>`<div class="flex-1 text-center"><div class="flex items-end justify-center gap-1 h-32"><div title="Masuk" style="width:12px;border-radius:4px;background:var(--acc);height:${M.filter(x=>x.tgl.startsWith(m)).length/mx*100}%;min-height:3px"></div><div title="Keluar" style="width:12px;border-radius:4px;background:#8b8fd9;height:${K.filter(x=>x.tgl.startsWith(m)).length/mx*100}%;min-height:3px"></div></div><div class="text-[11px] t-mute mt-1">${RM[+m.slice(5)]}</div></div>`).join("")}</div><div class="text-xs t-mute mt-3 flex gap-4"><span style="color:var(--acc)">■ Masuk</span><span style="color:#8b8fd9">■ Keluar</span></div></div></div>`}
+ if(r==="admin"){const last=K.map(x=>x.nomor).filter(Boolean).sort().at(-1)||"-";
+  return head("Dashboard operasional","Gambaran surat hari ini.",`<button class="btn" onclick="App.addEd()">+ Edaran</button>`)+`<div class="grid grid-cols-2 lg:grid-cols-4 gap-4">${stat("Total surat masuk",M.length)+stat("Total surat keluar",K.length)+stat("Belum terverifikasi",M.filter(x=>x.status==="Diterima").length,"perlu dicek")+stat("Pengajuan baru",P.filter(x=>x.status==="Diajukan").length)}</div>
+  <div class="card p-5 mt-4"><div class="text-xs t-mute">Nomor surat keluar terakhir</div><div class="text-lg font-semibold mt-1">${esc(last)}</div><div class="text-xs t-mute mt-1">Nomor berikutnya: ${fmtNo((S.counter.keluar||0)+1)}</div></div>
+  <div class="card mt-4"><div class="p-5 pb-2 font-semibold">Perlu tindakan</div>${list(todo().slice(0,8),"Tidak ada yang menunggu.")}</div>`}
+ const my=P.filter(x=>x.uid===me.id);
+ return head("Halo, "+esc(me.nama.split(",")[0]),"Status pengajuan surat Anda.")+`<div class="grid grid-cols-3 gap-4">${stat("Diproses",my.filter(x=>["Diajukan","Diproses Admin","Disposisi/Disetujui"].includes(x.status)).length)+stat("Selesai",my.filter(x=>x.status==="Selesai").length)+stat("Draft",my.filter(x=>x.status==="Draft").length)}</div>
+ <div class="grid lg:grid-cols-5 gap-4 mt-4"><div class="card lg:col-span-3"><div class="p-5 pb-2 font-semibold">Pengajuan saya</div>${list(ALL().filter(x=>x.uid===me.id).slice(0,5),"Belum ada pengajuan. Mulai dari format surat di samping.")}</div>
+ <div class="card lg:col-span-2 p-5"><div class="font-semibold mb-3">Format surat tersedia</div>${fmts().map(j=>`<button class="row" style="padding:10px 0" onclick="App.ajukan('${j}')"><span class="text-sm">${j}</span><span class="t-mute">+</span></button>`).join("")}</div></div>
+ <div class="card mt-4"><div class="p-5 pb-2 font-semibold">Pengumuman terbaru</div>${ed().slice(0,3).map(e=>edRow(e)).join("")}</div>`}
+const fmts=()=>me.kat==="siswa"?["Surat Keterangan Aktif Siswa","Surat Izin","Surat Pengantar Kegiatan"]:["Surat Izin","Surat Tugas","Surat Keterangan","Surat Pengantar Kegiatan"];
+const ed=()=>A(S.pengumuman).filter(e=>e.aud==="Semua"||e.aud.toLowerCase()===me.kat||me.role!=="user").sort((a,b)=>b.tgl.localeCompare(a.tgl)).filter(e=>!ui.q||(e.judul+e.isi).toLowerCase().includes(ui.q.toLowerCase()));
+const edRow=e=>`<button class="row" onclick="App.open('pengumuman','${e.id}')"><div class="min-w-0"><div class="font-medium truncate">${esc(e.judul)}</div><div class="text-xs t-mute">${fd(e.tgl)} · untuk ${esc(e.aud)}</div></div><span class="bd bd-b">Edaran</span></button>`;
+function arsipList(){const r=me.role,ok=["Terdisposisi","Selesai","Disetujui","Disposisi/Disetujui"],q=ui.q.toLowerCase();
+ const a=ALL().filter(x=>(r==="admin"||ok.includes(x.st))&&(!ui.fj||x.j===ui.fj)&&(!ui.fs||x.st===ui.fs)&&(!ui.fu||x.un===ui.fu)&&(!ui.from||x.tgl>=ui.from)&&(!ui.to||x.tgl<=ui.to)&&(!q||(x.ti+x.pa+x.no).toLowerCase().includes(q)));
+ ui.cur=a;return `<div class="px-5 py-3 text-xs t-mute">${a.length} surat ditemukan</div>`+list(a,"Tidak ada surat yang cocok dengan filter.")}
+function arsip(){const sel=(k,l,o)=>`<select class="inp" style="margin:0" onchange="App.f('${k}',this.value)"><option value="">${l}</option>${o.map(v=>`<option ${ui[k]===v?"selected":""}>${v}</option>`).join("")}</select>`;
+ return head(me.role==="kepala"?"Arsip & rekap":"Arsip digital","Cari dan filter seluruh surat.",`<button class="btn" onclick="App.csv()">Ekspor CSV</button><button class="btn" onclick="App.printList()">Cetak rekap</button>`)+`<div class="grid grid-cols-2 md:grid-cols-6 gap-2 mb-4"><input class="inp col-span-2" style="margin:0" placeholder="Cari perihal, pengirim, nomor…" value="${esc(ui.q)}" oninput="App.q(this.value)">${sel("fj","Semua jenis",["Surat Masuk","Surat Keluar","Layanan"])+sel("fs","Semua status",Object.keys(ST))+sel("fu","Semua unit",["Tata Usaha",...UNIT.filter(u=>u!=="Tata Usaha")])}<input type="date" class="inp" style="margin:0" value="${ui.from}" onchange="App.f('from',this.value)"><input type="date" class="inp" style="margin:0" value="${ui.to}" onchange="App.f('to',this.value)"></div><div class="card" id="list">${arsipList()}</div>`}
+const simple=(k,t,s,b="")=>head(t,s,b)+`<div class="card">${list(ALL().filter(x=>x.k===k&&(k!=="pengajuan"||x.st!=="Draft")),"Belum ada data.")}</div>`;
+function akun(){return head("Akun & role","Kelola pengguna dan hak akses.",`<button class="btn btn-p" onclick="App.addU()">+ Pengguna</button>${useFB?"":`<button class="btn" onclick="App.reset()">Reset data demo</button>`}`)+`<div class="card">${A(S.users).map(u=>`<div class="row"><div class="min-w-0"><div class="font-medium truncate">${esc(u.nama)}</div><div class="text-xs t-mute">@${esc(u.username)} · ${esc(u.kat)}</div></div><div class="flex gap-2 items-center"><select class="inp" style="margin:0;width:auto" onchange="App.role('${u.id}',this.value)">${Object.keys(ROLE).map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${ROLE[r]}</option>`).join("")}</select><button class="btn btn-d" onclick="App.delU('${u.id}')">Hapus</button></div></div>`).join("")}</div>`}
+function view(){const v=ui.view;return v==="dash"?dash():v==="antrean"?head("Antrean persetujuan","Disposisi, tanda tangan, dan persetujuan layanan.")+`<div class="card">${list(todo(),"Antrean kosong.")}</div>`:v==="arsip"?arsip():v==="masuk"?simple("masuk","Surat masuk","Catat, verifikasi, dan teruskan ke Kepala Sekolah.",`<button class="btn btn-p" onclick="App.addM()">+ Surat masuk</button>`):v==="keluar"?simple("keluar","Surat keluar","Nomor surat dibuat otomatis.",`<button class="btn btn-p" onclick="App.addK()">+ Surat keluar</button>`):v==="layanan"?simple("pengajuan","Pengajuan layanan","Permintaan surat dari guru, staf, dan siswa."):v==="akun"?akun():v==="ajukan"?head("Pengajuan saya","Ajukan surat baru dan pantau statusnya.",fmts().map(j=>`<button class="btn" onclick="App.ajukan('${j}')">+ ${j.replace("Surat ","")}</button>`).join(""))+`<div class="card">${list(ALL().filter(x=>x.uid===me.id),"Belum ada pengajuan.")}</div>`:head("Arsip edaran","Edaran dan pengumuman yang boleh Anda baca.")+`<input class="inp mb-4" placeholder="Cari edaran…" value="${esc(ui.q)}" oninput="App.qe(this.value)"><div class="card" id="list">${ed().map(edRow).join("")||`<div class="p-8 text-center text-sm t-mute">Tidak ada edaran.</div>`}</div>`}
+
+function drawer(){const o=ui.open;if(!o)return"";const x=item(o.k,o.id);if(!x)return"";const k=o.k,r=me.role;
+ const kv=a=>`<dl class="grid grid-cols-3 gap-y-2 text-sm">${a.map(([l,v])=>`<dt class="t-mute">${l}</dt><dd class="col-span-2">${v||"-"}</dd>`).join("")}</dl>`;
+ let info="",lt="",st=x.status||"",ac=[];const add=(l,f,c="")=>ac.push(`<button class="btn ${c}" onclick="${f}">${l}</button>`),I=`'${k}','${x.id}'`;
+ if(k==="masuk"){info=kv([["Pengirim",esc(x.pengirim)],["No. asal",esc(x.noAsal)],["Diterima",fd(x.tgl)],["Klasifikasi",esc(x.klas)],["Lampiran",x.lampiran?`<a class="underline" style="color:var(--acc)" href="${esc(x.lampiran)}" target="_blank" rel="noopener">Buka tautan</a>`:"-"]])+(x.disp?`<div class="card p-4 mt-4 text-sm"><b>Disposisi Kepala Sekolah</b><br>Tujuan: ${esc(x.disp.tujuan)} · Urgensi: ${esc(x.disp.urgensi)}<br>Instruksi: ${esc(x.disp.instruksi)}${x.disp.catatan?`<br>Catatan: ${esc(x.disp.catatan)}`:""}</div>`:"");
+  if(r==="admin"){if(st==="Diterima")add("Verifikasi",`App.st(${I},'Terverifikasi','Dokumen diverifikasi admin')`,"btn-p");if(st==="Terverifikasi")add("Teruskan ke Kepala Sekolah",`App.st(${I},'Menunggu Disposisi','Diteruskan ke Kepala Sekolah')`,"btn-p");if(st==="Terdisposisi")add("Tandai selesai",`App.st(${I},'Selesai','Ditindaklanjuti unit tujuan')`,"btn-p");add("Edit",`App.editM('${x.id}')`);add("Hapus",`App.del(${I})`,"btn-d")}
+  if(r==="kepala"&&st==="Menunggu Disposisi")add("Beri disposisi",`App.disp('${x.id}')`,"btn-p")}
+ if(k==="keluar"){lt=letter(x);info=kv([["Jenis",esc(x.jenis)],["Tujuan",esc(x.tujuan)],["Nomor",esc(x.nomor)]]);
+  if(r==="admin"){if(["Draft","Revisi"].includes(st)){add("Ajukan tanda tangan",`App.st(${I},'Menunggu TTD','Diajukan ke Kepala Sekolah untuk tanda tangan')`,"btn-p");add("Edit",`App.editK('${x.id}')`)}add("Hapus",`App.del(${I})`,"btn-d")}
+  if(r==="kepala"&&st==="Menunggu TTD"){add("Setujui & tanda tangani",`App.ttd(${I})`,"btn-p");add("Minta revisi",`App.rev(${I})`)}
+  if(st==="Disetujui")add("Cetak / PDF","App.print()")}
+ if(k==="pengajuan"){lt=letter({nomor:x.nomor,perihal:x.jenis,tujuan:"Yang berkepentingan",tgl:x.tgl,isi:body(x.jenis,x.nama,x.keperluan),ttd:x.ttd});info=kv([["Pemohon",esc(x.nama)],["Jenis",esc(x.jenis)],["Keperluan",esc(x.keperluan)],["Tanggal",fd(x.tgl)]]);
+  if(r==="user"&&x.uid===me.id){if(st==="Draft"){add("Ajukan sekarang",`App.st(${I},'Diajukan','Pengajuan dikirim')`,"btn-p");add("Hapus draft",`App.del(${I})`,"btn-d")}if(st==="Selesai")add("Unduh / cetak salinan","App.print()","btn-p")}
+  if(r==="admin"){if(st==="Diajukan")add("Proses",`App.st(${I},'Diproses Admin','Diverifikasi & diproses admin')`,"btn-p");if(st==="Diproses Admin"&&!x.toKepsek)add("Teruskan ke Kepala Sekolah",`App.tk('${x.id}')`,"btn-p");if(st==="Disposisi/Disetujui")add("Tandai selesai",`App.st(${I},'Selesai','Surat selesai, dapat diunduh pemohon')`,"btn-p");if(x.ttd)add("Cetak","App.print()")}
+  if(r==="kepala"&&pend({k,st,tk:x.toKepsek})){add("Setujui & tanda tangani",`App.ttd(${I})`,"btn-p");add("Kembalikan ke admin",`App.rev(${I})`)}}
+ if(k==="pengumuman"){st="";info=kv([["Untuk",esc(x.aud)],["Tanggal",fd(x.tgl)]]);lt=letter({nomor:x.nomor,perihal:x.judul,tgl:x.tgl,isi:x.isi,ttd:{by:KS,at:x.tgl,kode:"EDARAN"}});add("Cetak salinan","App.print()")}
+ return `<div class="fixed inset-0 z-40" style="background:rgba(10,15,20,.4)" onclick="App.close()"></div><aside class="fixed right-0 top-0 bottom-0 z-50 w-full max-w-xl overflow-y-auto p-6" style="background:var(--bg);padding-top:calc(24px + env(safe-area-inset-top,0px))"><div class="flex justify-between items-start gap-3"><div><div class="text-xs t-mute">${k==="masuk"?"Surat masuk":k==="keluar"?"Surat keluar":k==="pengajuan"?"Layanan":"Edaran"}</div><h2 class="text-xl font-semibold mt-1">${esc(x.perihal||x.jenis||x.judul)}</h2></div><button class="btn" onclick="App.close()">Tutup</button></div>
+ ${st?`<div class="mt-3">${bd(st)}</div>`:""}<div class="mt-5">${info}</div>${ac.length?`<div class="flex flex-wrap gap-2 mt-5">${ac.join("")}</div>`:""}${lt?`<div class="mt-6 overflow-x-auto">${lt}</div>`:""}${x.log?`<h3 class="font-semibold mt-8 mb-3">Riwayat status</h3>${tl(x.log)}`:""}</aside>`}
+
+function render(){const root=$("#app");if(!me){root.innerHTML=loginView();return}
+ const nav=NAV[me.role],n=todo().length,col=ui.collapsed;
+ root.innerHTML=`<div class="flex min-h-screen"><aside class="side w-64 ${col?"collapsed md:w-[76px]":""} ${ui.mnav?"open":""} p-3 flex flex-col"><div class="px-3 py-4 font-semibold tracking-tight"><span style="color:var(--acc)">✉</span><span class="lb"> Persuratan Sekolah</span></div>
+ <nav class="space-y-1 flex-1">${nav.map(([id,l,ic])=>`<button class="nav ${ui.view===id?"on":""}" onclick="App.go('${id}')" title="${l}"><span class="w-5 text-center">${ic}</span><span class="lb">${l}</span></button>`).join("")}</nav><button class="nav t-mute" onclick="App.logout()"><span class="w-5 text-center">⎋</span><span class="lb">Keluar</span></button></aside>
+ ${ui.mnav?`<div class="fixed inset-0 z-20 md:hidden" onclick="App.mnav()"></div>`:""}
+ <main class="flex-1 min-w-0"><div class="top flex items-center gap-2 px-4 md:px-8 py-3"><button class="btn md:hidden" onclick="App.mnav()">☰</button><button class="btn hidden md:inline-block" onclick="App.col()">☰</button><div class="flex-1"></div>
+ <div class="relative"><button class="btn" onclick="App.notif()">🔔${n?` <b style="color:var(--acc)">${n}</b>`:""}</button>${ui.notif?`<div class="card absolute right-0 mt-2 w-80 max-w-[85vw] overflow-hidden shadow-xl z-30"><div class="p-3 text-sm font-semibold">Perlu perhatian</div>${list(todo().slice(0,5),"Tidak ada notifikasi.")}</div>`:""}</div>
+ <div class="text-right leading-tight hidden sm:block"><div class="text-sm font-semibold">${esc(me.nama)}</div><div class="text-xs t-mute">${ROLE[me.role]}</div></div><span class="bd bd-b">${ROLE[me.role]}</span></div>
+ <div class="px-4 md:px-8 pb-16 pt-4 max-w-6xl">${view()}</div></main></div>${drawer()}${modalH()}`}
+function modalH(){const m=ui.modal;if(!m)return"";return `<div class="fixed inset-0 z-[60] flex items-center justify-center p-4" style="background:rgba(10,15,20,.5)"><form id="mf" onsubmit="App.sub(event)" class="card p-6 w-full max-w-lg max-h-[90vh] overflow-y-auto"><h3 class="text-lg font-semibold mb-4">${m.title}</h3>${m.fs.map(fld).join("")}<div class="flex justify-end gap-2 mt-4"><button type="button" class="btn" onclick="App.cancel()">Batal</button>${m.draft?`<button type="button" class="btn" onclick="App.sub(null,true)">${m.draft}</button>`:""}<button class="btn btn-p">${m.sub}</button></div></form></div>`}
+
+/* ===== AKSI ===== */
+const App=window.App={
+ fill(u){$("#lu").value=u;$("#lp").value="demo123"},
+ async login(e){e.preventDefault();const u=A(S.users).find(x=>x.username===$("#lu").value.trim().toLowerCase());if(u&&u.pw===await sha($("#lp").value)){me=u;try{sessionStorage.sps=u.id}catch{}ui.view="dash";ui.q="";render()}else $("#le").textContent="Nama pengguna atau kata sandi tidak cocok."},
+ logout(){me=null;try{sessionStorage.removeItem("sps")}catch{}ui={...ui,notif:false,open:null,mnav:false};render()},
+ go(v){ui={...ui,view:v,q:"",fj:"",fs:"",fu:"",from:"",to:"",mnav:false,notif:false};render()},mnav(){ui.mnav=!ui.mnav;render()},col(){ui.collapsed=!ui.collapsed;render()},notif(){ui.notif=!ui.notif;render()},
+ open(k,id){ui.open={k,id};ui.notif=false;render()},close(){ui.open=null;render()},cancel(){ui.modal=null;render()},
+ q(v){ui.q=v;$("#list").innerHTML=arsipList()},qe(v){ui.q=v;$("#list").innerHTML=ed().map(edRow).join("")||`<div class="p-8 text-center text-sm t-mute">Tidak ada edaran.</div>`},f(k,v){ui[k]=v;$("#list").innerHTML=arsipList()},
+ sub(e,draft){e&&e.preventDefault();const m=ui.modal,d=Object.fromEntries(new FormData($("#mf")));ui.modal=null;m.ok(d,draft);render()},
+ st(k,id,s,msg){upd(k,item(k,id),{status:s},msg)},del(k,id){if(!confirm("Hapus data ini?"))return;const x=item(k,id);ui.open=null;db.set(path(k,x),null)},
+ tk(id){upd("pengajuan",item("pengajuan",id),{toKepsek:true},"Diteruskan ke Kepala Sekolah untuk persetujuan")},
+ ttd(k,id){const x=item(k,id),kode="TTD-"+uid("").toUpperCase(),p={ttd:{by:KS,at:now(),kode},status:k==="keluar"?"Disetujui":"Disposisi/Disetujui"};if(k==="pengajuan"&&!x.nomor)p.nomor=nextNo();upd(k,x,p,`Disetujui & ditandatangani digital oleh Kepala Sekolah (${kode})`)},
+ rev(k,id){form("Catatan revisi",[{k:"c",l:"Catatan untuk admin",t:"textarea",r:1}],d=>{const x=item(k,id);upd(k,x,k==="keluar"?{status:"Revisi"}:{status:"Diproses Admin",toKepsek:false},"Revisi diminta: "+d.c)},"Kirim")},
+ disp(id){form("Disposisi surat masuk",[{k:"tujuan",l:"Tujuan unit / guru",t:"select",o:[...UNIT,...A(S.users).filter(u=>u.kat==="guru").map(u=>u.nama)]},{k:"instruksi",l:"Instruksi disposisi",t:"textarea",r:1,v:"Mohon ditindaklanjuti dan dilaporkan hasilnya."},{k:"urgensi",l:"Tingkat urgensi",t:"select",o:["Biasa","Segera","Sangat Segera"]},{k:"catatan",l:"Catatan",t:"textarea"}],d=>upd("masuk",S.masuk[id],{status:"Terdisposisi",disp:{...d,at:now(),by:KS}},`Disposisi ke ${d.tujuan} (${d.urgensi})`),"Kirim disposisi")},
+ mf:v=>[{k:"pengirim",l:"Pengirim",r:1,v:v.pengirim},{k:"noAsal",l:"Nomor surat asal",r:1,v:v.noAsal},{k:"tgl",l:"Tanggal terima",t:"date",r:1,v:v.tgl||dt(0)},{k:"perihal",l:"Perihal",r:1,v:v.perihal},{k:"klas",l:"Klasifikasi",t:"select",o:["Biasa","Penting","Undangan","Rahasia"],v:v.klas},{k:"lampiran",l:"Tautan lampiran (opsional)",t:"url",v:v.lampiran}],
+ addM(){form("Surat masuk baru",App.mf({}),d=>{const id=uid("m");put("masuk",{id,...d,status:"Diterima",log:[{t:now(),by:me.nama,msg:"Surat dicatat admin"}]})})},
+ editM(id){form("Edit surat masuk",App.mf(S.masuk[id]),d=>upd("masuk",S.masuk[id],d,"Data surat diperbarui"))},
+ kf:v=>[{k:"jenis",l:"Jenis surat",t:"select",o:Object.keys(TP).filter(j=>j!=="Surat Keterangan Aktif Siswa"),v:v.jenis},{k:"perihal",l:"Perihal",r:1,v:v.perihal},{k:"tujuan",l:"Ditujukan kepada (Yth.)",r:1,v:v.tujuan},{k:"nama",l:"Nama yang bersangkutan",v:v.nama},{k:"detail",l:"Keperluan / uraian singkat",v:v.detail},{k:"tgl",l:"Tanggal surat",t:"date",v:v.tgl||dt(0),r:1},{k:"isi",l:"Isi surat (kosongkan untuk template otomatis)",t:"textarea",v:v.isi}],
+ addK(){form("Surat keluar baru",App.kf({}),d=>{const id=uid("k"),isi=d.isi||body(d.jenis,d.nama||d.tujuan,d.detail||d.perihal);put("keluar",{id,jenis:d.jenis,perihal:d.perihal,tujuan:d.tujuan,tgl:d.tgl,isi,status:"Draft",nomor:nextNo(),log:[{t:now(),by:me.nama,msg:"Surat dibuat dari template "+d.jenis}]})},"Buat surat")},
+ editK(id){const x=S.keluar[id];form("Edit surat keluar",App.kf(x).slice(0,3).concat(App.kf(x).slice(5)),d=>upd("keluar",x,d,"Surat direvisi admin"))},
+ ajukan(j){form(j,[{k:"keperluan",l:"Keperluan",t:"textarea",r:1},{k:"tgl",l:"Tanggal",t:"date",v:dt(0),r:1}],(d,dr)=>{const id=uid("p");put("pengajuan",{id,uid:me.id,nama:me.nama,jenis:j,keperluan:d.keperluan,tgl:d.tgl,status:dr?"Draft":"Diajukan",log:[{t:now(),by:me.nama,msg:dr?"Disimpan sebagai draft":"Pengajuan dikirim"}]})},"Ajukan","Simpan draft")},
+ addEd(){form("Edaran baru",[{k:"judul",l:"Judul",r:1},{k:"isi",l:"Isi",t:"textarea",r:1},{k:"aud",l:"Untuk",t:"select",o:["Semua","Guru","Staf","Siswa"]}],d=>{const id=uid("a");put("pengumuman",{id,...d,tgl:dt(0),nomor:"Edaran/"+id.slice(1,4)+"/"+new Date().getFullYear()})},"Terbitkan")},
+ addU(){form("Pengguna baru",[{k:"nama",l:"Nama lengkap",r:1},{k:"username",l:"Nama pengguna",r:1},{k:"pw",l:"Kata sandi awal",r:1},{k:"role",l:"Role",t:"select",o:["user","admin","kepala"]},{k:"kat",l:"Kategori",t:"select",o:["guru","staf","siswa"]}],async d=>{const id=uid("u");db.set("users/"+id,{id,nama:d.nama,username:d.username.toLowerCase(),role:d.role,kat:d.kat,pw:await sha(d.pw)})})},
+ role(id,r){db.set(`users/${id}/role`,r)},delU(id){if(id===me.id)return alert("Akun yang sedang dipakai tidak bisa dihapus.");if(confirm("Hapus pengguna ini?"))db.set("users/"+id,null)},
+ reset(){if(confirm("Kembalikan semua data ke data awal?")){try{localStorage.removeItem(KEY)}catch{}location.reload()}},
+ print(){$("#print").innerHTML=$("#lt").outerHTML;window.print()},
+ printList(){$("#print").innerHTML=`<h2 style="font-weight:700;font-size:18px">Rekap Persuratan ${SCH}</h2><table style="width:100%;font-size:12px;border-collapse:collapse;margin-top:8px">${ui.cur.map(x=>`<tr><td style="border:1px solid #999;padding:4px">${fd(x.tgl)}</td><td style="border:1px solid #999;padding:4px">${esc(x.j)}</td><td style="border:1px solid #999;padding:4px">${esc(x.no)}</td><td style="border:1px solid #999;padding:4px">${esc(x.ti)}</td><td style="border:1px solid #999;padding:4px">${esc(x.st)}</td></tr>`).join("")}</table>`;window.print()},
+ csv(){const c=s=>`"${String(s).replace(/"/g,'""')}"`,t=["Tanggal,Jenis,Nomor,Perihal,Pihak,Status",...ui.cur.map(x=>[x.tgl,x.j,x.no,x.ti,x.pa,x.st].map(c).join(","))].join("\n"),a=document.createElement("a");a.href=URL.createObjectURL(new Blob(["\ufeff"+t],{type:"text/csv"}));a.download="rekap-persuratan.csv";a.click()}
+};
+(async()=>{await db.init();try{me=S.users[sessionStorage.sps]||null}catch{}render()})();
+</script></body></html>
